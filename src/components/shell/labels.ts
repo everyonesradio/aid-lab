@@ -7,7 +7,7 @@ export function persistenceLabel(mode: LabStatus["persistence"]): {
   hint: string;
 } {
   return {
-    postgres: { text: "Postgres", tone: "live" as const, hint: "Persisted to DATABASE_URL." },
+    postgres: { text: "Postgres", tone: "live" as const, hint: "Persisted to Postgres." },
     local: {
       text: "Local",
       tone: "live" as const,
@@ -16,7 +16,7 @@ export function persistenceLabel(mode: LabStatus["persistence"]): {
     ephemeral: {
       text: "Ephemeral",
       tone: "warn" as const,
-      hint: "In memory only. Records are lost when the server restarts. Set DATABASE_URL.",
+      hint: "In memory only. Records are lost when the server restarts. Set DATABASE_URL or connect Supabase.",
     },
   }[mode];
 }

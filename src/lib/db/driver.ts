@@ -13,21 +13,29 @@ export interface Db {
   transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
 }
 
+/**
+ * DATABASE_URL wins. POSTGRES_URL is what the Supabase (and Neon) Marketplace
+ * integrations set: Supabase's is the pooled, transaction-mode connection.
+ */
+export function databaseUrl(): string | undefined {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || undefined;
+}
+
 export function resolveMode(): PersistenceMode {
-  if (process.env.DATABASE_URL) return "postgres";
+  if (databaseUrl()) return "postgres";
   // Vercel's filesystem is read-only outside /tmp and wiped between instances.
   if (process.env.VERCEL || process.env.AID_EPHEMERAL === "1") return "ephemeral";
   return "local";
 }
 
 export async function createDb(mode: PersistenceMode = resolveMode()): Promise<Db> {
-  if (mode === "postgres") return createPg(process.env.DATABASE_URL!);
+  if (mode === "postgres") return createPg(databaseUrl()!);
   return createPglite(mode);
 }
 
 async function createPg(connectionString: string): Promise<Db> {
   const { Pool } = await import("pg");
-  const pool = new Pool({ connectionString, max: 5 });
+  const pool = new Pool({ ...tlsOptions(connectionString), max: 5 });
   const wrap = (client: { query: typeof pool.query }): Db => ({
     mode: "postgres",
     async query<T>(sql: string, params: unknown[] = []) {
@@ -57,6 +65,26 @@ async function createPg(connectionString: string): Promise<Db> {
     }
   };
   return db;
+}
+
+/**
+ * node-postgres treats sslmode=require as verify-full, which rejects hosts whose
+ * certificate chains to a private CA (Supabase's pooler does). With
+ * DATABASE_CA_CERT set, verify against that CA. Otherwise keep libpq's meaning
+ * of "require": encrypted, not verified. See ADR 0002.
+ */
+function tlsOptions(connectionString: string) {
+  const ca = process.env.DATABASE_CA_CERT?.replace(/\\n/g, "\n");
+  const url = new URL(connectionString);
+  const mode = url.searchParams.get("sslmode");
+  if (ca) {
+    url.searchParams.delete("sslmode");
+    return { connectionString: url.toString(), ssl: { ca, rejectUnauthorized: true } };
+  }
+  if (mode === "require" && !url.searchParams.has("uselibpqcompat")) {
+    url.searchParams.set("uselibpqcompat", "true");
+  }
+  return { connectionString: url.toString() };
 }
 
 async function createPglite(mode: "local" | "ephemeral"): Promise<Db> {

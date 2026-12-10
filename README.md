@@ -35,11 +35,11 @@ Persistence picks itself:
 
 | Condition                                              | Store                        | Label                        |
 | ------------------------------------------------------ | ---------------------------- | ---------------------------- |
-| `DATABASE_URL` set                                     | Postgres (`pg`)              | Postgres                     |
+| `DATABASE_URL` or `POSTGRES_URL` set                   | Postgres (`pg`)              | Postgres                     |
 | local, no `DATABASE_URL`                               | embedded PGlite in `./.data` | Local                        |
 | on Vercel without `DATABASE_URL`, or `AID_EPHEMERAL=1` | in-memory PGlite             | Ephemeral (warned in the UI) |
 
-Deploying to Vercel needs `DATABASE_URL` (any Postgres, e.g. Neon or Supabase) and `ANTHROPIC_API_KEY`. Keys are read only on the server.
+Deploying to Vercel needs a Postgres and `ANTHROPIC_API_KEY`. Production uses Supabase from the Vercel Marketplace, which sets `POSTGRES_URL`; any other Postgres works through `DATABASE_URL`. Keys are read only on the server.
 
 ## Checks
 

@@ -17,7 +17,7 @@ export function Notices({ status }: { status: LabStatus }) {
   if (status.persistence === "ephemeral") {
     notes.push({
       tone: "warn",
-      text: "Memory is ephemeral: everything recorded here is lost when the server restarts. Set DATABASE_URL to persist it.",
+      text: "Memory is ephemeral: everything recorded here is lost when the server restarts. Set DATABASE_URL (or connect Supabase) to persist it.",
     });
   }
   if (!notes.length) return null;
