@@ -45,6 +45,10 @@ Reflection and consolidation are rows in `jobs` (`queued → running → complet
 
 Code: `src/lib/lab/knowledge.ts` (proposals), `src/lib/lab/review.ts` (decisions, edit, delete, artifacts).
 
+## Belief history (`src/lib/lab/beliefs.ts`, ADR 0006)
+
+Concepts, relations, hypotheses and claims carry `accepted_at` and `superseded_at`, set by a database trigger whenever `review_status` enters or leaves `accepted` or a hypothesis version is superseded. `beliefsAt(db, t)` returns what was held at `t`. Memory → Semantic and Knowledge take `?asOf=YYYY-MM-DD` (end of that day, UTC). Questions, contradictions, procedures and the self-model are not dated yet.
+
 ## Retrieval
 
 Lexical, IDF-weighted, length-dampened (`src/lib/lab/retrieval.ts`). Chosen because every score is explainable in the UI and it gives a baseline. Embeddings (pgvector) are the next step and should be adopted only if `memory-v1` and a semantic suite show they beat this.

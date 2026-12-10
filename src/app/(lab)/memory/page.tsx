@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { RecordRow } from "@/components/review/RecordRow";
+import { AsOfForm, HeldRow } from "@/components/ui/AsOf";
 import { ago, pad, stamp } from "@/components/ui/format";
 import { Empty, PageHeader, SectionLabel } from "@/components/ui/Primitives";
 import { RefTag } from "@/components/ui/RefTag";
 import { Token } from "@/components/ui/Token";
+import { asOfValue, beliefsAt, parseAsOf } from "@/lib/lab/beliefs";
+import { ref } from "@/lib/lab/refs";
 import {
   listAllHypotheses,
   listClaims,
@@ -45,7 +48,7 @@ const VIEWS = [
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
 
-type Props = { searchParams: Promise<{ view?: string; show?: string }> };
+type Props = { searchParams: Promise<{ view?: string; show?: string; asOf?: string }> };
 
 export default async function MemoryPage({ searchParams }: Props) {
   const sp = await searchParams;
@@ -53,6 +56,7 @@ export default async function MemoryPage({ searchParams }: Props) {
   const showRejected = sp.show === "all";
   const db = await getDb();
   const scope = showRejected ? "all" : "visible";
+  const asOf = view === "semantic" ? parseAsOf(sp.asOf) : null;
 
   return (
     <div className="space-y-10">
@@ -84,7 +88,18 @@ export default async function MemoryPage({ searchParams }: Props) {
 
       {view === "review" && <Review db={db} />}
       {view === "episodic" && <Episodic db={db} />}
-      {view === "semantic" && <Semantic db={db} scope={scope} showRejected={showRejected} />}
+      {view === "semantic" && (
+        <AsOfForm
+          action="/memory"
+          value={asOf ? asOfValue(asOf) : null}
+          hidden={{ view: "semantic" }}
+          max={asOfValue(new Date())}
+        />
+      )}
+      {view === "semantic" && asOf && <Held db={db} at={asOf} />}
+      {view === "semantic" && !asOf && (
+        <Semantic db={db} scope={scope} showRejected={showRejected} />
+      )}
       {view === "procedural" && <Procedural db={db} scope={scope} />}
       {view === "self" && <Self db={db} scope={scope} />}
       {view === "reflections" && <Reflections db={db} />}
@@ -282,6 +297,73 @@ async function Semantic({
             <ul className="divide-y divide-line border-y border-line">
               {g.items.map((r) => (
                 <RecordRow key={r.code} record={r} mode="manage" />
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Semantic memory as it stood at the end of a past day (ADR 0006). */
+async function Held({ db, at }: { db: Db; at: Date }) {
+  const b = await beliefsAt(db, at);
+  const sections = [
+    {
+      label: "Hypotheses",
+      empty: "No hypotheses were held.",
+      items: b.hypotheses.map((h) => ({
+        code: ref("hypothesis", h.id),
+        title: h.statement,
+        detail: `v${h.version} · confidence ${Math.round(h.confidence * 100)}% · ${h.stance}`,
+        from: h.accepted_at!,
+        until: h.superseded_at,
+      })),
+    },
+    {
+      label: "Artifacts (observations, claims, conclusions)",
+      empty: "No artifacts were held.",
+      items: b.claims.map((k) => ({
+        code: ref("claim", k.id),
+        title: k.statement,
+        detail: k.kind,
+        from: k.accepted_at!,
+        until: k.superseded_at,
+      })),
+    },
+    {
+      label: "Concepts",
+      empty: "No concepts were held.",
+      items: b.concepts.map((c) => ({
+        code: ref("concept", c.id),
+        title: c.name,
+        detail: c.description || null,
+        from: c.accepted_at!,
+        until: c.superseded_at,
+      })),
+    },
+  ];
+  return (
+    <div className="space-y-12">
+      <p className="max-w-3xl text-sm leading-relaxed text-muted">
+        What was in accepted memory at the end of {asOfValue(at)} (UTC): the concepts, hypotheses
+        and artifacts the agent could have retrieved then. Each one shows the period it was held.
+        Records are shown as they read now; an accepted hypothesis is never edited, so its text is
+        the text that was held. Questions, contradictions, procedures and the self-model have no
+        dates yet and are left out.
+      </p>
+      {sections.map((sec, i) => (
+        <section key={sec.label} className="space-y-4">
+          <SectionLabel index={pad(i + 1, 2)} aside={sec.items.length}>
+            {sec.label}
+          </SectionLabel>
+          {sec.items.length === 0 ? (
+            <Empty>{sec.empty}</Empty>
+          ) : (
+            <ul className="divide-y divide-line border-y border-line">
+              {sec.items.map((r) => (
+                <HeldRow key={r.code} {...r} />
               ))}
             </ul>
           )}

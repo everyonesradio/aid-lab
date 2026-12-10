@@ -12,6 +12,7 @@ import {
 
 import type { Db } from "@/lib/db/driver";
 
+import { beliefsAt } from "./beliefs";
 import { ref, type RefKind } from "./refs";
 import {
   listAllHypotheses,
@@ -66,26 +67,43 @@ export interface Knowledge {
  */
 export async function getKnowledge(
   db: Db,
-  opts: { includeRejected?: boolean } = {},
+  opts: { includeRejected?: boolean; asOf?: Date | null } = {},
 ): Promise<Knowledge> {
   const scope = opts.includeRejected ? "all" : "visible";
-  const [concepts, hypotheses, questions, contradictions, claims, relations] = await Promise.all([
-    listConcepts(db, scope),
-    listAllHypotheses(db),
-    listQuestions(db, "open", scope),
-    listContradictions(db, scope),
-    listClaims(db, { scope }),
-    listRelations(db, scope),
-  ]);
+  const held = opts.asOf ? await beliefsAt(db, opts.asOf) : null;
+  const [concepts, hypotheses, questions, contradictions, claims, relations] = held
+    ? // As of a past date: only what was held then, shown as accepted (ADR 0006).
+      // Questions and contradictions have no dates yet, so they are left out.
+      [
+        held.concepts.map((c) => ({ ...c, review_status: "accepted" as const })),
+        await listAllHypotheses(db),
+        [],
+        [],
+        held.claims.map((k) => ({ ...k, review_status: "accepted" as const })),
+        held.relations.map((r) => ({ ...r, review_status: "accepted" as const })),
+      ]
+    : await Promise.all([
+        listConcepts(db, scope),
+        listAllHypotheses(db),
+        listQuestions(db, "open", scope),
+        listContradictions(db, scope),
+        listClaims(db, { scope }),
+        listRelations(db, scope),
+      ]);
+  const heldIds = held ? new Set(held.hypotheses.map((h) => h.id)) : null;
 
   const records: Record<string, RecordView> = {};
   const versions: Record<string, RecordView[]> = {};
   const byId = new Map(hypotheses.map((h) => [h.id, h]));
-  const visibleH = hypotheses.filter(
-    (h) =>
-      (h.status === "current" || h.status === "candidate") &&
-      (opts.includeRejected || h.review_status !== "rejected"),
-  );
+  const visibleH = heldIds
+    ? hypotheses
+        .filter((h) => heldIds.has(h.id))
+        .map((h) => ({ ...h, review_status: "accepted" as const }))
+    : hypotheses.filter(
+        (h) =>
+          (h.status === "current" || h.status === "candidate") &&
+          (opts.includeRejected || h.review_status !== "rejected"),
+      );
   for (const h of hypotheses) {
     const v = hypothesisView(h, h.supersedes_id ? byId.get(h.supersedes_id) : null);
     (versions[`L${h.lineage_id}`] ??= []).push(v);
