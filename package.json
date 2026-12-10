@@ -21,6 +21,8 @@
     "@anthropic-ai/sdk": "^1.19.0",
     "@electric-sql/pglite": "^0.6.3",
     "@fontsource/instrument-serif": "^5.3.1",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "d3-force": "^3.0.1",
     "geist": "^1.9.2",
     "lucide-react": "^1.89.0",
