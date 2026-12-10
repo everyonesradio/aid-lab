@@ -1,5 +1,5 @@
 import type { ContextItem } from "./retrieval";
-import type { MessageRow, ReflectionRow } from "./types";
+import type { JobRow, MessageRow } from "./types";
 
 /** One line of the NDJSON stream a research turn produces. */
 export type TurnEvent =
@@ -7,8 +7,7 @@ export type TurnEvent =
   | { type: "context"; items: ContextItem[] }
   | { type: "delta"; text: string }
   | { type: "agent.saved"; message: MessageRow }
-  | { type: "extraction.started" }
-  | { type: "extraction.saved"; reflection: ReflectionRow; created: string[]; reused: string[] }
-  | { type: "extraction.failed"; error: string }
+  /** The reflection on this answer was queued; follow it at /api/jobs/[id]. */
+  | { type: "reflection.queued"; job: JobRow }
   | { type: "error"; stage: "response"; error: string }
   | { type: "done" };

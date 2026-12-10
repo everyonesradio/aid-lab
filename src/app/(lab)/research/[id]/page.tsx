@@ -9,6 +9,7 @@ import { pad, stamp } from "@/components/ui/format";
 import { RefTag } from "@/components/ui/RefTag";
 import { Token } from "@/components/ui/Token";
 import { getSession, listMessages, listReflections, listSessionEvents, rows } from "@/lib/lab/repo";
+import { listSessionJobs } from "@/lib/lab/jobs";
 import { getDb } from "@/lib/lab/store";
 import type { RelationRow } from "@/lib/lab/types";
 import { parseRef, ref } from "@/lib/lab/refs";
@@ -31,10 +32,11 @@ export default async function SessionPage({ params }: Props) {
   const session = await getSession(db, id);
   if (!session) notFound();
 
-  const [messages, reflections, events] = await Promise.all([
+  const [messages, reflections, events, jobs] = await Promise.all([
     listMessages(db, id),
     listReflections(db, { sessionId: id }),
     listSessionEvents(db, id),
+    listSessionJobs(db, id),
   ]);
   const proposals = await proposalsFor(
     db,
@@ -146,6 +148,7 @@ export default async function SessionPage({ params }: Props) {
         artifacts={artifactCodes.map((c) => context[c]).filter(Boolean)}
         canRun={canRun}
         canConsolidate={info.configured && messages.some((m) => m.role === "agent")}
+        jobs={jobs}
       />
     </div>
   );

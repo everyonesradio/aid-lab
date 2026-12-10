@@ -4,6 +4,7 @@ import { createDb, type Db } from "@/lib/db/driver";
 import { createMockProvider } from "@/lib/models/mock";
 
 import { runEvaluation } from "./evaluation";
+import { enqueueJob, runJob } from "./jobs";
 import { getObservatory } from "./metrics";
 import { mockFixtures } from "./mock-fixtures";
 import { consolidateSession, runTurn } from "./pipeline";
@@ -32,6 +33,19 @@ async function collect(gen: AsyncGenerator<TurnEvent>) {
   const out: TurnEvent[] = [];
   for await (const e of gen) out.push(e);
   return out;
+}
+
+/** A turn as the app runs it: the answer, then its reflection as a job. */
+async function turn(sessionId: number, content: string, p = provider) {
+  const events = await collect(runTurn(db, p, { sessionId, content }));
+  const saved = events.find((e) => e.type === "agent.saved");
+  if (saved?.type !== "agent.saved") return { events, job: null };
+  const { job } = await enqueueJob(db, {
+    kind: "reflection",
+    sessionId,
+    messageId: saved.message.id,
+  });
+  return { events, job: await runJob(db, p, job.id) };
 }
 
 async function acceptLatest(sessionId: number) {
@@ -72,24 +86,10 @@ describe("research turn", () => {
       title: "Continuity",
       newQuestion: "Does memory make identity?",
     });
-    const events = await collect(
-      runTurn(db, provider, {
-        sessionId: s.id,
-        content: "Is psychological continuity enough for identity?",
-      }),
-    );
+    const { events, job } = await turn(s.id, "Is psychological continuity enough for identity?");
     const types = events.map((e) => e.type);
-    expect(types).toEqual(
-      expect.arrayContaining([
-        "user.saved",
-        "context",
-        "delta",
-        "agent.saved",
-        "extraction.saved",
-        "done",
-      ]),
-    );
-    expect(types.indexOf("agent.saved")).toBeLessThan(types.indexOf("extraction.started"));
+    expect(types).toEqual(["user.saved", "context", ...types.slice(2, -2), "agent.saved", "done"]);
+    expect(job?.status).toBe("completed");
 
     const messages = await listMessages(db, s.id);
     expect(messages.map((m) => m.role)).toEqual(["user", "agent"]);
@@ -106,13 +106,13 @@ describe("research turn", () => {
     expect((await listConcepts(db, "visible")).every((c) => c.review_status === "proposed")).toBe(
       true,
     );
-    const saved = events.find((e) => e.type === "extraction.saved");
-    expect(saved && "created" in saved && saved.created.some((c) => c.startsWith("H-"))).toBe(true);
+    expect(job?.result?.reflection).toBe(reflection.id);
+    expect(job?.result?.created.some((c) => c.startsWith("H-"))).toBe(true);
   });
 
   it("retrieves only accepted knowledge in a later session", async () => {
     const a = await createSession(db, { title: "A" });
-    await collect(runTurn(db, provider, { sessionId: a.id, content: "Continuity and identity" }));
+    await turn(a.id, "Continuity and identity");
     // Founding questions are accepted; the model's proposals are not yet.
     const early = await retrieveContext(db, "what did we learn about continuity?");
     expect(early.every((c) => c.ref.startsWith("Q-"))).toBe(true);
@@ -121,9 +121,7 @@ describe("research turn", () => {
     expect(ctx.some((c) => /^[CH]-\d{3}$/.test(c.ref))).toBe(true);
 
     const b = await createSession(db, { title: "B" });
-    const events = await collect(
-      runTurn(db, provider, { sessionId: b.id, content: "Back to continuity again" }),
-    );
+    const { events } = await turn(b.id, "Back to continuity again");
     const context = events.find((e) => e.type === "context");
     expect(context && "items" in context && context.items.length).toBeGreaterThan(0);
     const [, agent] = await listMessages(db, b.id);
@@ -132,11 +130,9 @@ describe("research turn", () => {
 
   it("revises a hypothesis as a new version and keeps the old one", async () => {
     const s = await createSession(db, { title: "Revision" });
-    await collect(runTurn(db, provider, { sessionId: s.id, content: "Continuity matters" }));
+    await turn(s.id, "Continuity matters");
     await acceptLatest(s.id);
-    await collect(
-      runTurn(db, provider, { sessionId: s.id, content: "Continuity again, revisited" }),
-    );
+    await turn(s.id, "Continuity again, revisited");
     let all = await listAllHypotheses(db);
     const candidate = all.find((h) => h.status === "candidate")!;
     expect(candidate).toBeTruthy();
@@ -155,7 +151,7 @@ describe("research turn", () => {
 
   it("consolidation lowers confidence through a recorded revision", async () => {
     const s = await createSession(db, { title: "Consolidate" });
-    await collect(runTurn(db, provider, { sessionId: s.id, content: "Memory and continuity" }));
+    await turn(s.id, "Memory and continuity");
     await acceptLatest(s.id);
     const before = (await listAllHypotheses(db)).find((h) => h.status === "current")!;
     const applied = await consolidateSession(db, provider, s.id);
@@ -188,7 +184,7 @@ describe("research turn", () => {
 describe("review", () => {
   it("rejecting a proposal keeps it out of retrieval and rejects its relations", async () => {
     const s = await createSession(db, { title: "Reject" });
-    await collect(runTurn(db, provider, { sessionId: s.id, content: "Continuity and memory" }));
+    await turn(s.id, "Continuity and memory");
     const [concept] = await listConcepts(db, "visible");
     await reviewRecord(db, ref("concept", concept.id), "reject");
     await acceptLatest(s.id);
@@ -233,7 +229,7 @@ describe("review", () => {
 describe("evaluation", () => {
   it("runs memory-v1 deterministically and keeps the first run as baseline", async () => {
     const s = await createSession(db, { title: "Eval" });
-    await collect(runTurn(db, provider, { sessionId: s.id, content: "Continuity and memory" }));
+    await turn(s.id, "Continuity and memory");
     await acceptLatest(s.id);
     const first = await runEvaluation(db);
     const second = await runEvaluation(db);

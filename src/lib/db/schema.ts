@@ -10,7 +10,7 @@
  * - Messages hold only what was said. What the agent later made of them lives
  *   in reflections, so the two can't be confused.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA = /* sql */ `
 create table if not exists meta (
@@ -189,4 +189,24 @@ create index if not exists hypotheses_lineage_idx on hypotheses (lineage_id, ver
 
 -- v2: which signed-in researcher acted (null for system and agent events).
 alter table events add column if not exists researcher text;
+
+-- v3: work that runs after the request that asked for it (ADR 0005).
+create table if not exists jobs (
+  id serial primary key,
+  kind text not null check (kind in ('reflection', 'consolidation')),
+  status text not null default 'queued' check (status in ('queued', 'running', 'completed', 'failed', 'timed_out')),
+  session_id int references sessions(id) on delete cascade,
+  message_id int references messages(id) on delete cascade,
+  researcher text,
+  attempt int not null default 1,
+  retry_of int references jobs(id) on delete set null,
+  error text,
+  result jsonb,
+  created_at timestamptz not null default now(),
+  started_at timestamptz,
+  deadline_at timestamptz,
+  finished_at timestamptz
+);
+create index if not exists jobs_session_idx on jobs (session_id, id desc);
+create index if not exists jobs_active_idx on jobs (status) where status in ('queued', 'running');
 `;

@@ -12,10 +12,11 @@ import { RefTag } from "@/components/ui/RefTag";
 import { Token } from "@/components/ui/Token";
 import type { TurnEvent } from "@/lib/lab/events";
 import type { ContextItem } from "@/lib/lab/retrieval";
-import type { MessageRow, ReflectionRow } from "@/lib/lab/types";
+import type { JobRow, MessageRow, ReflectionRow } from "@/lib/lab/types";
 import type { RecordView } from "@/lib/lab/views";
 
 import { AgentProse } from "./AgentProse";
+import { isActiveJob } from "./useJobs";
 
 export type TimelineEntry =
   | { type: "message"; message: MessageRow }
@@ -37,7 +38,6 @@ interface Live {
   answer: string;
   phase: Phase;
   error: string | null;
-  reflectionError: string | null;
 }
 
 const PHASES: { key: Phase; label: string }[] = [
@@ -164,14 +164,61 @@ function SaveArtifact({
   );
 }
 
+/** Where the reflection on an answer stands, when it isn't a card yet. */
+function ReflectionJob({
+  job,
+  onRetry,
+}: {
+  job: JobRow;
+  onRetry?: (jobId: number) => Promise<string | null>;
+}) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  if (isActiveJob(job)) {
+    return (
+      <p
+        role="status"
+        className="mt-4 border border-dashed border-line-2 px-4 py-3 font-mono text-xs text-signal-ink"
+      >
+        ↺ Answer saved. Reflecting on the exchange in a separate call
+        {job.status === "queued" ? " (queued)" : ""}…
+      </p>
+    );
+  }
+  if (job.status !== "failed" && job.status !== "timed_out") return null;
+  return (
+    <div role="alert" className="mt-4 border-l-2 border-warn pl-3 text-sm text-warn">
+      <p>
+        The answer was saved, but reflection {job.status === "timed_out" ? "timed out" : "failed"}:{" "}
+        {job.error}
+      </p>
+      {onRetry && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => start(async () => setError(await onRetry(job.id)))}
+          className="mt-1.5 font-mono text-xs text-ink underline underline-offset-2 disabled:opacity-50"
+        >
+          {pending ? "Retrying…" : "Retry reflection"}
+        </button>
+      )}
+      {error && <p className="mt-1 text-xs text-alert">{error}</p>}
+    </div>
+  );
+}
+
 function AgentEntry({
   m,
   sessionId,
   context,
+  job,
+  onRetry,
 }: {
   m: MessageRow;
   sessionId: number;
   context: Record<string, RecordView>;
+  job?: JobRow;
+  onRetry?: (jobId: number) => Promise<string | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const getSelection = () => {
@@ -196,6 +243,7 @@ function AgentEntry({
       <div ref={ref} className="mt-2">
         <AgentProse>{m.content}</AgentProse>
       </div>
+      {job && <ReflectionJob job={job} onRetry={onRetry} />}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-2">
         <span className="font-mono text-[0.66rem] tracking-[0.08em] text-muted uppercase">
           ∵ Recalled
@@ -230,12 +278,19 @@ export function Notebook({
   context,
   canRun,
   onContext,
+  jobsByMessage = {},
+  onJob,
+  onRetry,
 }: {
   sessionId: number;
   timeline: TimelineEntry[];
   context: Record<string, RecordView>;
   canRun: { ok: boolean; reason: string | null };
   onContext?: (items: ContextItem[] | null) => void;
+  /** Latest reflection job for each agent message, if any. */
+  jobsByMessage?: Record<number, JobRow>;
+  onJob?: (job: JobRow) => void;
+  onRetry?: (jobId: number) => Promise<string | null>;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState("");
@@ -263,7 +318,6 @@ export function Notebook({
       answer: "",
       phase: "retrieving",
       error: null,
-      reflectionError: null,
     };
     const update = (patch: Partial<Live>) => {
       state = { ...state, ...patch };
@@ -298,9 +352,10 @@ export function Notebook({
             update({ context: e.items, phase: "responding" });
             onContext?.(e.items);
           } else if (e.type === "delta") update({ answer: state.answer + e.text });
-          else if (e.type === "extraction.started") update({ phase: "reflecting" });
-          else if (e.type === "extraction.failed") update({ reflectionError: e.error });
-          else if (e.type === "error") update({ phase: "failed", error: e.error });
+          else if (e.type === "reflection.queued") {
+            update({ phase: "reflecting" });
+            onJob?.(e.job);
+          } else if (e.type === "error") update({ phase: "failed", error: e.error });
           else if (e.type === "done" && state.phase !== "failed") update({ phase: "saved" });
         }
       }
@@ -344,7 +399,13 @@ export function Notebook({
                 {m.role === "user" ? (
                   <HumanEntry text={m.content} code={code} when={m.created_at} />
                 ) : (
-                  <AgentEntry m={m} sessionId={sessionId} context={context} />
+                  <AgentEntry
+                    m={m}
+                    sessionId={sessionId}
+                    context={context}
+                    job={jobsByMessage[m.id]}
+                    onRetry={onRetry}
+                  />
                 )}
               </li>
             );
@@ -420,11 +481,6 @@ export function Notebook({
                 {live.error && (
                   <p role="alert" className="mt-3 border-l-2 border-alert pl-3 text-sm text-alert">
                     {live.error}
-                  </p>
-                )}
-                {live.reflectionError && (
-                  <p role="alert" className="mt-3 border-l-2 border-warn pl-3 text-sm text-warn">
-                    The answer was saved, but reflection failed: {live.reflectionError}
                   </p>
                 )}
               </article>

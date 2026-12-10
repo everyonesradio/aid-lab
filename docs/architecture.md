@@ -22,11 +22,16 @@ Streamed to the client as NDJSON (`src/lib/lab/events.ts`).
 2. Retrieve accepted records matching the message (`context`, with scores).
 3. Stream the answer from the provider (`delta`…). The system prompt lists the retrieved records by code and tells the model to cite only those.
 4. Save the agent message with `context_refs`, stop reason and usage (`agent.saved`), log `response.saved`.
-5. **Reflection**: a second, structured call (`ExtractionSchema`) reads the exchange. Its output is stored verbatim as a `reflections` row and applied as **proposals** (`extraction.saved`). A failure here is logged (`reflection.failed`); the answer stays.
+5. The route queues a **reflection job** and sends `reflection.queued`; the stream ends there.
+6. **Reflection** (`reflectOnMessage`) runs as that job after the response: a second, structured call (`ExtractionSchema`) reads the exchange. Its output is stored verbatim as a `reflections` row and applied as **proposals**. A failure or timeout is recorded on the job and logged (`job.failed`, `job.timed_out`); the answer stays, and the notebook offers a retry.
 
 Stop: the client aborts the fetch; the server keeps any partial answer marked `stopped`, logs `response.stopped` and skips reflection.
 
-Consolidation (`consolidateSession`) rereads a whole session against accepted memory and proposes revisions, links, contradictions, question resolutions, procedures and self-model entries.
+Consolidation (`consolidateSession`) also runs as a job (one per session at a time) and rereads a whole session against accepted memory and proposes revisions, links, contradictions, question resolutions, procedures and self-model entries.
+
+## Jobs (`src/lib/lab/jobs.ts`, ADR 0005)
+
+Reflection and consolidation are rows in `jobs` (`queued → running → completed | failed | timed_out`). `runAfterResponse` (`schedule.ts`) runs them with Next's `after()` once the response is sent, within the route's remaining time. A deadline aborts the model call, and nothing is written after it. `sweepJobs` closes out jobs whose runner disappeared. A retry is a new row pointing at the old one. The client follows active jobs with `useJobs` and refreshes when one finishes.
 
 ## Review model (PRD FR-07)
 
@@ -61,7 +66,9 @@ Swapping to a local open-weight model is `MODEL_PROVIDER=ollama`. Nothing outsid
 | `POST /api/sessions`                  | open a session (`focusQuestionId` or `question`)                                       |
 | `PATCH /api/sessions/[id]`            | rename                                                                                 |
 | `POST /api/sessions/[id]/turns`       | run a turn, NDJSON stream                                                              |
-| `POST /api/sessions/[id]/consolidate` | consolidation reflection                                                               |
+| `POST /api/sessions/[id]/consolidate` | queue a consolidation job (`202`, `{job}`)                                             |
+| `GET /api/jobs/[id]`                  | a job's status                                                                         |
+| `POST /api/jobs/[id]`                 | retry a failed or timed-out job                                                        |
 | `POST /api/sessions/[id]/artifacts`   | researcher saves an observation / claim / conclusion / question / hypothesis / concept |
 | `POST /api/records/[ref]`             | `{action: accept                                                                       | reject | defer}` |
 | `PATCH /api/records/[ref]`            | edit (accepts a proposal; versions a hypothesis)                                       |

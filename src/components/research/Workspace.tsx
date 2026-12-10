@@ -1,14 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { RefTag } from "@/components/ui/RefTag";
 import { ReviewToken, Token } from "@/components/ui/Token";
 import type { ContextItem } from "@/lib/lab/retrieval";
+import type { JobRow } from "@/lib/lab/types";
 import type { RecordView } from "@/lib/lab/views";
 
 import { Notebook, type TimelineEntry } from "./Notebook";
+import { isActiveJob, unresolved, useJobs } from "./useJobs";
 
 const LEGEND: { mark: React.ReactNode; label: string; text: string }[] = [
   {
@@ -61,6 +62,7 @@ export function Workspace({
   artifacts,
   canRun,
   canConsolidate,
+  jobs: initialJobs,
 }: {
   sessionId: number;
   timeline: TimelineEntry[];
@@ -69,24 +71,31 @@ export function Workspace({
   artifacts: RecordView[];
   canRun: { ok: boolean; reason: string | null };
   canConsolidate: boolean;
+  /** This session's recent jobs, newest first. */
+  jobs: JobRow[];
 }) {
-  const router = useRouter();
   const [live, setLive] = useState<ContextItem[] | null>(null);
   const [pending, start] = useTransition();
-  const [consolidateMsg, setConsolidateMsg] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const { jobs, track, retry } = useJobs(initialJobs);
+
+  // Latest reflection job per answer; the latest consolidation for the aside.
+  const jobsByMessage: Record<number, JobRow> = {};
+  for (const j of [...jobs].reverse())
+    if (j.kind === "reflection" && j.message_id) jobsByMessage[j.message_id] = j;
+  const consolidation = jobs.find((j) => j.kind === "consolidation");
+  const consolidating = consolidation !== undefined && isActiveJob(consolidation);
+  const consolidationFailed = consolidation ? unresolved([consolidation])[0] : undefined;
 
   const consolidate = () =>
     start(async () => {
-      setConsolidateMsg(null);
-      const res = await fetch(`/api/sessions/${sessionId}/consolidate`, { method: "POST" });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; created?: string[] };
-      if (!res.ok) setConsolidateMsg(data.error ?? "Consolidation failed. It was logged.");
-      else {
-        setConsolidateMsg(
-          `Proposed ${data.created?.length ?? 0} change${data.created?.length === 1 ? "" : "s"}. Review below.`,
-        );
-        router.refresh();
-      }
+      setRequestError(null);
+      const res = await fetch(`/api/sessions/${sessionId}/consolidate`, { method: "POST" }).catch(
+        () => null,
+      );
+      const data = (await res?.json().catch(() => ({}))) as { error?: string; job?: JobRow };
+      if (!res?.ok || !data.job) setRequestError(data.error ?? "Couldn't start consolidation.");
+      else track(data.job);
     });
 
   return (
@@ -97,6 +106,9 @@ export function Workspace({
         context={context}
         canRun={canRun}
         onContext={setLive}
+        jobsByMessage={jobsByMessage}
+        onJob={track}
+        onRetry={retry}
       />
 
       <aside
@@ -189,14 +201,44 @@ export function Workspace({
           <button
             type="button"
             onClick={consolidate}
-            disabled={pending || !canConsolidate}
+            disabled={pending || consolidating || !canConsolidate}
             className="mt-3 w-full border border-ink px-3 py-1.5 text-sm text-ink transition-colors hover:bg-ink hover:text-paper disabled:opacity-40"
           >
-            {pending ? "Consolidating…" : "Consolidate session"}
+            {consolidating || pending ? "Consolidating…" : "Consolidate session"}
           </button>
-          {consolidateMsg && (
+          {consolidating && (
+            <p role="status" className="mt-2 text-xs text-muted">
+              Running in the background. You can keep working; proposals appear below when it
+              finishes.
+            </p>
+          )}
+          {consolidation?.status === "completed" && consolidation.result && (
             <p role="status" className="mt-2 text-xs text-ink-2">
-              {consolidateMsg}
+              {consolidation.result.created.length === 0
+                ? "Last run proposed nothing new."
+                : `Last run proposed ${consolidation.result.created.length} change${consolidation.result.created.length === 1 ? "" : "s"}. Review below.`}
+            </p>
+          )}
+          {consolidationFailed && (
+            <div role="alert" className="mt-2 text-xs text-warn">
+              <p>
+                Consolidation {consolidationFailed.status === "timed_out" ? "timed out" : "failed"}:{" "}
+                {consolidationFailed.error}
+              </p>
+              <button
+                type="button"
+                className="mt-1 font-mono text-ink underline underline-offset-2"
+                onClick={() =>
+                  start(async () => setRequestError(await retry(consolidationFailed.id)))
+                }
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {requestError && (
+            <p role="alert" className="mt-2 text-xs text-alert">
+              {requestError}
             </p>
           )}
         </section>

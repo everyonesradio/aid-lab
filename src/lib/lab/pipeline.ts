@@ -33,12 +33,12 @@ import type { MessageRow } from "./types";
 const HISTORY_TURNS = 24;
 
 /**
- * One research turn: record the question, retrieve memory, answer, then
- * reflect on the exchange as a separate step. Yields each stage so the UI can
- * show the answer and the reflection as distinct records.
+ * One research turn: record the question, retrieve memory, answer. Yields each
+ * stage so the UI can stream it. Reflection is a separate job the caller
+ * queues once the answer is saved (reflectOnMessage).
  *
  * Failure is recorded, not hidden: the user's message is saved even if the
- * model call fails, and a failed reflection is logged as such.
+ * model call fails.
  */
 export async function* runTurn(
   db: Db,
@@ -154,28 +154,38 @@ export async function* runTurn(
     data: { context: context.map((c) => c.ref), model: servedBy },
   });
   yield { type: "agent.saved", message: agentMsg };
-
-  yield { type: "extraction.started" };
-  try {
-    const applied = await extract(db, provider, {
-      sessionId: session.id,
-      messageId: agentMsg.id,
-      user: content,
-      agent: answer,
-      signal: input.signal,
-    });
-    yield { type: "extraction.saved", ...applied };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    await logEvent(db, {
-      type: "reflection.failed",
-      summary: `Extraction failed: ${error}`,
-      ref: ref("message", agentMsg.id),
-      sessionId: session.id,
-    });
-    yield { type: "extraction.failed", error };
-  }
   yield { type: "done" };
+}
+
+/**
+ * Reflect on one answered exchange: a separate structured call whose output is
+ * stored verbatim and applied as proposals. Runs as a job (src/lib/lab/jobs.ts),
+ * after the answer has been sent.
+ */
+export async function reflectOnMessage(
+  db: Db,
+  provider: ModelProvider,
+  messageId: number,
+  signal?: AbortSignal,
+): Promise<Applied> {
+  const agent = await one<MessageRow>(
+    db,
+    `select * from messages where id = $1 and role = 'agent'`,
+    [messageId],
+  );
+  if (!agent) throw new Error(`No agent message ${messageId} to reflect on.`);
+  const question = await one<MessageRow>(
+    db,
+    `select * from messages where session_id = $1 and role = 'user' and id < $2 order by id desc limit 1`,
+    [agent.session_id, agent.id],
+  );
+  return extract(db, provider, {
+    sessionId: agent.session_id,
+    messageId: agent.id,
+    user: question?.content ?? "",
+    agent: agent.content,
+    signal,
+  });
 }
 
 async function extract(
@@ -203,6 +213,8 @@ async function extract(
     messages: [{ role: "user", content: extractionUserPrompt(input.user, input.agent) }],
     signal: input.signal,
   });
+  // A job that ran out of time must not write proposals late.
+  input.signal?.throwIfAborted();
   return applyExtraction(db, {
     output: result.object,
     sessionId: input.sessionId,
@@ -212,11 +224,12 @@ async function extract(
   });
 }
 
-/** Review a whole session against the knowledge base. User-triggered. */
+/** Review a whole session against the knowledge base. User-triggered; runs as a job. */
 export async function consolidateSession(
   db: Db,
   provider: ModelProvider,
   sessionId: number,
+  signal?: AbortSignal,
 ): Promise<Applied> {
   const session = await getSession(db, sessionId);
   if (!session) throw new Error(`Session ${sessionId} not found`);
@@ -230,42 +243,34 @@ export async function consolidateSession(
       listContradictions(db, "accepted"),
     ]);
   if (messages.length === 0) throw new Error("Nothing to consolidate: the session is empty.");
-  try {
-    const result = await provider.generateObject({
-      name: "consolidation",
-      schema: ConsolidationSchema,
-      system: consolidationSystemPrompt(),
-      messages: [
-        {
-          role: "user",
-          content: consolidationUserPrompt({
-            sessionTitle: session.title,
-            focusQuestion: session.focus_question,
-            messages,
-            extractions: reflections.filter((r) => r.kind === "extraction"),
-            concepts,
-            hypotheses,
-            questions,
-            contradictions,
-          }),
-        },
-      ],
-    });
-    const applied = await applyConsolidation(db, {
-      output: result.object,
-      sessionId,
-      provider: provider.info.provider,
-      model: result.model,
-    });
-    await touchSession(db, sessionId);
-    return applied;
-  } catch (err) {
-    await logEvent(db, {
-      type: "reflection.failed",
-      summary: `Consolidation failed: ${err instanceof Error ? err.message : String(err)}`,
-      ref: ref("session", sessionId),
-      sessionId,
-    });
-    throw err;
-  }
+  const result = await provider.generateObject({
+    name: "consolidation",
+    schema: ConsolidationSchema,
+    system: consolidationSystemPrompt(),
+    messages: [
+      {
+        role: "user",
+        content: consolidationUserPrompt({
+          sessionTitle: session.title,
+          focusQuestion: session.focus_question,
+          messages,
+          extractions: reflections.filter((r) => r.kind === "extraction"),
+          concepts,
+          hypotheses,
+          questions,
+          contradictions,
+        }),
+      },
+    ],
+    signal,
+  });
+  signal?.throwIfAborted();
+  const applied = await applyConsolidation(db, {
+    output: result.object,
+    sessionId,
+    provider: provider.info.provider,
+    model: result.model,
+  });
+  await touchSession(db, sessionId);
+  return applied;
 }
