@@ -175,3 +175,24 @@ export interface LabStats {
   claims: number;
   pending: number;
 }
+
+export type JobKind = "reflection" | "consolidation";
+export type JobStatus = "queued" | "running" | "completed" | "failed" | "timed_out";
+
+export interface JobRow {
+  id: number;
+  kind: JobKind;
+  status: JobStatus;
+  session_id: number | null;
+  message_id: number | null;
+  researcher: string | null;
+  attempt: number;
+  retry_of: number | null;
+  error: string | null;
+  /** Codes of the records the job proposed, once completed. */
+  result: { reflection: number; created: string[]; reused: string[] } | null;
+  created_at: string;
+  started_at: string | null;
+  deadline_at: string | null;
+  finished_at: string | null;
+}
