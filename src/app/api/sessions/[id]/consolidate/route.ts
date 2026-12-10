@@ -1,10 +1,11 @@
+import { withResearcher } from "@/lib/auth/session";
 import { consolidateSession } from "@/lib/lab/pipeline";
 import { getDb } from "@/lib/lab/store";
 import { getProvider } from "@/lib/models";
 
 export const maxDuration = 300;
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const sessionId = Number((await params).id);
   if (!Number.isInteger(sessionId))
     return Response.json({ error: "Bad session." }, { status: 400 });
@@ -18,3 +19,5 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     );
   }
 }
+
+export const POST = withResearcher(handlePOST);

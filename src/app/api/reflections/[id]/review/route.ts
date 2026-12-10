@@ -1,9 +1,10 @@
+import { withResearcher } from "@/lib/auth/session";
 import { errorResponse, readJson } from "@/lib/http/errors";
 import { reviewReflection, type ReviewAction } from "@/lib/lab/review";
 import { getDb } from "@/lib/lab/store";
 
 /** Accept or reject everything one reflection proposed that is still undecided. */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   const body = await readJson<{ action: ReviewAction }>(req);
   if (!Number.isInteger(id) || (body.action !== "accept" && body.action !== "reject")) {
@@ -18,3 +19,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return errorResponse(err, "Review failed.");
   }
 }
+
+export const POST = withResearcher(handlePOST);

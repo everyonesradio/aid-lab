@@ -1,3 +1,4 @@
+import { withResearcher } from "@/lib/auth/session";
 import { errorResponse, readJson } from "@/lib/http/errors";
 import {
   deleteRecord,
@@ -13,7 +14,7 @@ type Ctx = { params: Promise<{ ref: string }> };
 const ACTIONS: ReviewAction[] = ["accept", "reject", "defer"];
 
 /** Review a proposal: { action: "accept" | "reject" | "defer", note? }. */
-export async function POST(req: Request, { params }: Ctx) {
+async function handlePOST(req: Request, { params }: Ctx) {
   const { ref } = await params;
   const body = await readJson<{ action: ReviewAction; note: string }>(req);
   if (!body.action || !ACTIONS.includes(body.action)) {
@@ -27,7 +28,7 @@ export async function POST(req: Request, { params }: Ctx) {
 }
 
 /** Edit a record. Editing a proposal accepts it; an accepted hypothesis gets a new version. */
-export async function PATCH(req: Request, { params }: Ctx) {
+async function handlePATCH(req: Request, { params }: Ctx) {
   const { ref } = await params;
   const body = await readJson<RecordPatch>(req);
   const patch: RecordPatch = {};
@@ -45,7 +46,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   }
 }
 
-export async function DELETE(_req: Request, { params }: Ctx) {
+async function handleDELETE(_req: Request, { params }: Ctx) {
   const { ref } = await params;
   try {
     return Response.json(await deleteRecord(await getDb(), ref));
@@ -53,3 +54,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
     return errorResponse(err, "Delete failed.");
   }
 }
+
+export const POST = withResearcher(handlePOST);
+export const PATCH = withResearcher(handlePATCH);
+export const DELETE = withResearcher(handleDELETE);

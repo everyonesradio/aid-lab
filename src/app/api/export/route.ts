@@ -1,3 +1,4 @@
+import { withResearcher } from "@/lib/auth/session";
 import { rows } from "@/lib/lab/repo";
 import { getDb } from "@/lib/lab/store";
 
@@ -18,7 +19,7 @@ const TABLES = [
 ];
 
 /** The whole intellectual history as one JSON document. */
-export async function GET() {
+async function handleGET() {
   const db = await getDb();
   const data: Record<string, unknown[]> = {};
   for (const t of TABLES) data[t] = await rows(db, `select * from ${t} order by id`);
@@ -30,3 +31,5 @@ export async function GET() {
     },
   });
 }
+
+export const GET = withResearcher(handleGET);

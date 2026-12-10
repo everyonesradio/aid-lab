@@ -1,7 +1,8 @@
+import { withResearcher } from "@/lib/auth/session";
 import { createSession, one } from "@/lib/lab/repo";
 import { getDb } from "@/lib/lab/store";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     title?: string;
     focusQuestionId?: number;
@@ -26,3 +27,5 @@ export async function POST(req: Request) {
   });
   return Response.json({ session }, { status: 201 });
 }
+
+export const POST = withResearcher(handlePOST);

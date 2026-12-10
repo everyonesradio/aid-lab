@@ -127,6 +127,8 @@ export interface EventRow {
   id: number;
   type: string;
   actor: "system" | "agent" | "researcher";
+  /** Email of the signed-in researcher, when actor is 'researcher' and auth is on. */
+  researcher: string | null;
   summary: string;
   ref: string | null;
   session_id: number | null;
