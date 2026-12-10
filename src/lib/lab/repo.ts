@@ -1,5 +1,6 @@
 import "server-only";
 
+import { currentResearcher } from "@/lib/auth/context";
 import type { Db } from "@/lib/db/driver";
 
 import type {
@@ -49,10 +50,11 @@ export async function logEvent(
   },
 ): Promise<void> {
   await db.query(
-    `insert into events (type, actor, summary, ref, session_id, reflection_id, data) values ($1,$2,$3,$4,$5,$6,$7)`,
+    `insert into events (type, actor, researcher, summary, ref, session_id, reflection_id, data) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       e.type,
       e.actor ?? "system",
+      e.actor === "researcher" ? currentResearcher() : null,
       e.summary,
       e.ref ?? null,
       e.sessionId ?? null,

@@ -24,7 +24,7 @@
 
 ## Assumptions (to confirm)
 
-- One researcher, no auth, private deployment. Multi-user needs accounts and per-user review attribution.
+- Researchers sign in with Supabase Auth (email link) and must be on `AID_RESEARCHERS`; researcher events record who acted (ADR 0004). Everyone on the list sees the same lab: there are no per-researcher workspaces.
 - English only.
 - `claude-opus-5-5` for answers and reflection unless `ANTHROPIC_EXTRACTION_MODEL` is set.
 - Agent name "Research Agent 01" is a placeholder.

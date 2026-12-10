@@ -10,7 +10,7 @@
  * - Messages hold only what was said. What the agent later made of them lives
  *   in reflections, so the two can't be confused.
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = /* sql */ `
 create table if not exists meta (
@@ -186,4 +186,7 @@ create index if not exists messages_session_idx on messages (session_id, id);
 create index if not exists reflections_session_idx on reflections (session_id, id);
 create index if not exists events_created_idx on events (id desc);
 create index if not exists hypotheses_lineage_idx on hypotheses (lineage_id, version);
+
+-- v2: which signed-in researcher acted (null for system and agent events).
+alter table events add column if not exists researcher text;
 `;

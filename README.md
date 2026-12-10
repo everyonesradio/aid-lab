@@ -39,7 +39,9 @@ Persistence picks itself:
 | local, no `DATABASE_URL`                               | embedded PGlite in `./.data` | Local                        |
 | on Vercel without `DATABASE_URL`, or `AID_EPHEMERAL=1` | in-memory PGlite             | Ephemeral (warned in the UI) |
 
-Deploying to Vercel needs a Postgres and `ANTHROPIC_API_KEY`. Production uses Supabase from the Vercel Marketplace, which sets `POSTGRES_URL`; any other Postgres works through `DATABASE_URL`. Keys are read only on the server.
+Sign-in is Supabase Auth by email link, limited to the addresses in `AID_RESEARCHERS` ([ADR 0004](docs/adr/0004-supabase-auth.md)). Locally it's on when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set; `AID_AUTH=off` turns it off. On Vercel it's always on, and the lab stays closed if Supabase isn't configured.
+
+Deploying to Vercel needs a Postgres, `ANTHROPIC_API_KEY`, the Supabase public URL and key, and `AID_RESEARCHERS`. Production uses Supabase from the Vercel Marketplace, which sets `POSTGRES_URL`; any other Postgres works through `DATABASE_URL`. Keys are read only on the server.
 
 ## Checks
 

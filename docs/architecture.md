@@ -5,6 +5,8 @@
 ```
 browser ── Next.js App Router (server components + route handlers)
               │
+              ├── src/proxy.ts     sign-in gate (Supabase Auth + researcher list)
+              ├── src/lib/auth     policy, session, request context
               ├── src/lib/lab      domain: pipeline, retrieval, review, evaluation, views
               ├── src/lib/models   ModelProvider: anthropic | ollama | mock
               └── src/lib/db       Db: pg | PGlite (local file) | PGlite (memory)
@@ -68,4 +70,4 @@ Swapping to a local open-weight model is `MODEL_PROVIDER=ollama`. Nothing outsid
 | `POST /api/evaluations`               | run `memory-v1`                                                                        |
 | `GET /api/export`                     | everything as JSON                                                                     |
 
-There is no authentication yet. Deploy privately (Vercel deployment protection) until there is.
+Every route needs a signed-in researcher (401 signed out, 403 not on `AID_RESEARCHERS`). `src/proxy.ts` is the first gate; `withResearcher` (`src/lib/auth/session.ts`) checks again in each handler and records the researcher's email on the events it writes. Sign-in lives under `/auth` (`login`, `callback`, `signout`). See ADR 0004.

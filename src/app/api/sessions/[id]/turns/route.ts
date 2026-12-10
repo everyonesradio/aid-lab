@@ -1,3 +1,4 @@
+import { withResearcher } from "@/lib/auth/session";
 import type { TurnEvent } from "@/lib/lab/events";
 import { runTurn } from "@/lib/lab/pipeline";
 import { getDb } from "@/lib/lab/store";
@@ -7,7 +8,7 @@ export const maxDuration = 300;
 
 const MAX_CHARS = 20_000;
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const sessionId = Number((await params).id);
   const { content } = (await req.json().catch(() => ({}))) as { content?: string };
   if (!Number.isInteger(sessionId))
@@ -68,3 +69,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     },
   });
 }
+
+export const POST = withResearcher(handlePOST);

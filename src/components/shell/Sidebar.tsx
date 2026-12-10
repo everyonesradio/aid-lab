@@ -15,6 +15,8 @@ export interface SidebarStatus {
   agent: { text: string; tone: TokenTone; model: string; provider: string };
   memory: { text: string; tone: TokenTone; hint: string };
   pending: number;
+  /** Signed-in email; null when sign-in is off (local development). */
+  researcher: string | null;
 }
 
 function Item({ item, active }: { item: NavItem; active: boolean }) {
@@ -106,6 +108,26 @@ function Contents({ status, path }: { status: SidebarStatus; path: string }) {
           </a>
         </div>
       </nav>
+
+      <div className="mx-3 mt-3 flex items-center justify-between gap-2 px-1 font-mono text-[0.68rem] text-muted">
+        {status.researcher ? (
+          <>
+            <span className="truncate text-ink-2" title={`Signed in as ${status.researcher}`}>
+              {status.researcher}
+            </span>
+            <form action="/auth/signout" method="post">
+              <button
+                type="submit"
+                className="shrink-0 underline-offset-2 hover:text-ink hover:underline"
+              >
+                Sign out
+              </button>
+            </form>
+          </>
+        ) : (
+          <span title="AID_AUTH=off or Supabase isn't configured. Local only.">Sign-in off</span>
+        )}
+      </div>
 
       <div className="m-3 border border-line bg-card p-3" aria-label="Agent identity">
         <div className="flex items-center justify-between">
