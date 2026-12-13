@@ -7,10 +7,13 @@
  *   are retrieved into future sessions (PRD FR-07).
  * - Hypotheses are never edited in place. A revision is a new row that
  *   supersedes the old one, so earlier versions stay readable.
+ * - Concepts, relations, hypotheses and claims record when they entered and
+ *   left accepted memory (accepted_at, superseded_at), so the lab can say
+ *   what it held on a given date (ADR 0006).
  * - Messages hold only what was said. What the agent later made of them lives
  *   in reflections, so the two can't be confused.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = /* sql */ `
 create table if not exists meta (
@@ -209,4 +212,82 @@ create table if not exists jobs (
 );
 create index if not exists jobs_session_idx on jobs (session_id, id desc);
 create index if not exists jobs_active_idx on jobs (status) where status in ('queued', 'running');
+-- v4: when each record entered and left accepted memory (ADR 0006).
+-- A trigger sets both, so every path that changes review_status or replaces a
+-- hypothesis version records it in the same statement, inside its transaction.
+alter table concepts add column if not exists accepted_at timestamptz;
+alter table concepts add column if not exists superseded_at timestamptz;
+alter table relations add column if not exists accepted_at timestamptz;
+alter table relations add column if not exists superseded_at timestamptz;
+alter table hypotheses add column if not exists accepted_at timestamptz;
+alter table hypotheses add column if not exists superseded_at timestamptz;
+alter table claims add column if not exists accepted_at timestamptz;
+alter table claims add column if not exists superseded_at timestamptz;
+
+create or replace function aid_belief_dates() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    -- Only acceptance dates a record; a proposal never arrives with dates.
+    if new.review_status = 'accepted' then
+      new.accepted_at := coalesce(new.accepted_at, now());
+    else
+      new.accepted_at := null;
+      new.superseded_at := null;
+    end if;
+  elsif new.review_status = 'accepted' and old.review_status <> 'accepted' then
+    -- (Re)entering memory starts a new period of being held.
+    if new.accepted_at is not distinct from old.accepted_at then
+      new.accepted_at := now();
+    end if;
+    new.superseded_at := null;
+  elsif old.review_status = 'accepted' and new.review_status <> 'accepted' then
+    -- Rejected after acceptance: held until now.
+    if new.superseded_at is not distinct from old.superseded_at then
+      new.superseded_at := now();
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function aid_hypothesis_superseded() returns trigger language plpgsql as $$
+begin
+  if new.status = 'superseded' and old.status <> 'superseded'
+     and new.superseded_at is not distinct from old.superseded_at then
+    new.superseded_at := now();
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists concepts_belief_dates on concepts;
+create trigger concepts_belief_dates before insert or update on concepts
+  for each row execute function aid_belief_dates();
+drop trigger if exists relations_belief_dates on relations;
+create trigger relations_belief_dates before insert or update on relations
+  for each row execute function aid_belief_dates();
+drop trigger if exists hypotheses_belief_dates on hypotheses;
+create trigger hypotheses_belief_dates before insert or update on hypotheses
+  for each row execute function aid_belief_dates();
+drop trigger if exists hypotheses_superseded on hypotheses;
+create trigger hypotheses_superseded before update on hypotheses
+  for each row execute function aid_hypothesis_superseded();
+drop trigger if exists claims_belief_dates on claims;
+create trigger claims_belief_dates before insert or update on claims
+  for each row execute function aid_belief_dates();
+
+-- Backfill records accepted before v4. reviewed_at is when the decision was
+-- made; records accepted on creation (seeds, artifacts) fall back to created_at.
+update concepts set accepted_at = coalesce(reviewed_at, created_at)
+  where review_status = 'accepted' and accepted_at is null;
+update relations set accepted_at = coalesce(reviewed_at, created_at)
+  where review_status = 'accepted' and accepted_at is null;
+update hypotheses set accepted_at = coalesce(reviewed_at, created_at)
+  where review_status = 'accepted' and accepted_at is null;
+update claims set accepted_at = coalesce(reviewed_at, created_at)
+  where review_status = 'accepted' and accepted_at is null;
+-- A superseded version stopped being held when its successor was accepted.
+update hypotheses h set superseded_at = n.accepted_at
+  from hypotheses n
+  where n.supersedes_id = h.id and n.review_status = 'accepted'
+    and h.status = 'superseded' and h.superseded_at is null;
+create index if not exists hypotheses_held_idx on hypotheses (accepted_at, superseded_at);
 `;

@@ -1,19 +1,22 @@
 import type { Metadata } from "next";
 
 import { Explorer } from "@/components/knowledge/Explorer";
+import { AsOfForm } from "@/components/ui/AsOf";
 import { PageHeader } from "@/components/ui/Primitives";
+import { asOfValue, parseAsOf } from "@/lib/lab/beliefs";
 import { getKnowledge } from "@/lib/lab/graph";
 import { parseRef, ref } from "@/lib/lab/refs";
 import { getDb } from "@/lib/lab/store";
 
 export const metadata: Metadata = { title: "Knowledge" };
 
-type Props = { searchParams: Promise<{ focus?: string }> };
+type Props = { searchParams: Promise<{ focus?: string; asOf?: string }> };
 
 export default async function KnowledgePage({ searchParams }: Props) {
-  const { focus } = await searchParams;
+  const { focus, asOf: asOfParam } = await searchParams;
   const parsed = focus ? parseRef(focus) : null;
-  const data = await getKnowledge(await getDb());
+  const asOf = parseAsOf(asOfParam);
+  const data = await getKnowledge(await getDb(), { asOf });
   const accepted = data.nodes.filter((n) => n.status === "accepted").length;
   return (
     <div className="space-y-8">
@@ -38,6 +41,20 @@ export default async function KnowledgePage({ searchParams }: Props) {
           </dl>
         }
       />
+      <div className="space-y-2">
+        <AsOfForm
+          action="/knowledge"
+          value={asOf ? asOfValue(asOf) : null}
+          max={asOfValue(new Date())}
+        />
+        {asOf && (
+          <p className="max-w-3xl text-sm leading-relaxed text-muted">
+            Showing only what was accepted memory at the end of {asOfValue(asOf)} (UTC): concepts,
+            hypothesis versions, artifacts and the links between them. Questions and contradictions
+            have no dates yet and are left out.
+          </p>
+        )}
+      </div>
       <Explorer data={data} focus={parsed ? ref(parsed.kind, parsed.id) : null} />
     </div>
   );

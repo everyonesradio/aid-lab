@@ -6,6 +6,15 @@ export interface Reviewed {
   reviewed_at: string | null;
 }
 
+/**
+ * When a record entered and left accepted memory (ADR 0006). Set by the
+ * database, never by application code. superseded_at is null while held.
+ */
+export interface Held {
+  accepted_at: string | null;
+  superseded_at: string | null;
+}
+
 export interface SessionRow {
   id: number;
   title: string;
@@ -45,7 +54,7 @@ export interface ReflectionRow {
   created_at: string;
 }
 
-export interface ConceptRow extends Reviewed {
+export interface ConceptRow extends Reviewed, Held {
   id: number;
   slug: string;
   name: string;
@@ -56,7 +65,7 @@ export interface ConceptRow extends Reviewed {
   updated_at: string;
 }
 
-export interface RelationRow extends Reviewed {
+export interface RelationRow extends Reviewed, Held {
   id: number;
   source_ref: string;
   target_ref: string;
@@ -66,7 +75,7 @@ export interface RelationRow extends Reviewed {
   created_at: string;
 }
 
-export interface HypothesisRow extends Reviewed {
+export interface HypothesisRow extends Reviewed, Held {
   id: number;
   lineage_id: number;
   version: number;
@@ -137,7 +146,7 @@ export interface EventRow {
   created_at: string;
 }
 
-export interface ClaimRow extends Reviewed {
+export interface ClaimRow extends Reviewed, Held {
   id: number;
   kind: "observation" | "claim" | "conclusion";
   statement: string;
